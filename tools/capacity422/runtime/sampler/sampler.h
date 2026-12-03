@@ -27,7 +27,7 @@ typedef struct {
     fh_cursor voice[4][4];
     fh_fx_memory fx[4][4];
     fh_clip previous[4];
-    bool was_playing;
+    int32_t motor_q16;
     fh_frame mix[FH_BLOCK];
 } fh_engine;
 void fh_defaults(fh_patch *);

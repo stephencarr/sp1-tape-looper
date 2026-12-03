@@ -34,6 +34,7 @@ static void playback(void)
 {
     reset(); render(false);
     assert(fh_speed(0)==-131072 && fh_speed(64)==0 && fh_speed(128)==65536 && fh_speed(255)==131072);
+    engine.motor_q16=65536; /* steady-speed reference reader positions */
     render(true);
     for(unsigned v=0;v<16;v++)assert(reads[v]==(v%4==0 ? FH_BLOCK : 0));
     assert(first[0]==0 && last[0]==127);
@@ -42,7 +43,7 @@ static void playback(void)
     }
     render(true);for(unsigned v=0;v<16;v++)assert(reads[v]==FH_BLOCK);
     assert(first[0]==128 && first[1]!=first[2]);
-    render(false);
+    reset(); engine.motor_q16=65536;
     patch.track[0].head[0].param[2]=0;render(true);
     assert(first[0]==clips[0].frames-1 && last[0]==first[0]-254);
     patch.track[0].head[0].param[2]=64;render(true);assert(!reads[0]);
@@ -53,7 +54,7 @@ static void playback(void)
             head->param[1]=k;head->param[2]=k;head->param[3]=255;}
         render(true);
     }
-    reset(); constant=true;
+    reset(); engine.motor_q16=65536; constant=true;
     for(unsigned t=1;t<4;t++) clips[t].frames=0;
     patch.track[0].level=255;
     render(true);assert(output[127].l==-12000);
@@ -63,6 +64,53 @@ static void playback(void)
     patch.track[0].muted=1;render(true);
     assert(output[127].l==0 && output[127].r==0);
 }
+static void tape_transport(void)
+{
+    reset();
+    for(unsigned t=0;t<4;t++){
+        clips[t].frames=1000000;
+        for(unsigned h=0;h<4;h++){
+            patch.track[t].head[h].enabled=1;
+            patch.track[t].head[h].param[2]=h%2 ? 0 : 128;
+        }
+    }
+    fh_patch saved=patch;
+    render(true);
+    assert(last[0]>0 && last[0]<10);
+    unsigned blocks=0;
+    while(engine.motor_q16<65536 && ++blocks<500){
+        int32_t prior=engine.motor_q16;
+        render(true);
+        assert(engine.motor_q16>prior);
+    }
+    assert(engine.motor_q16==65536);
+    render(false);
+    for(unsigned voice=0;voice<16;voice++){
+        assert(reads[voice]==FH_BLOCK);
+        int distance=(int)last[voice]-(int)first[voice];
+        if(voice%2) assert(distance<0 && distance>-254);
+        else assert(distance>0 && distance<127);
+    }
+    for(unsigned i=0;i<30;i++)render(false);
+    int32_t coasting=engine.motor_q16;
+    uint32_t pos=last[0];
+    render(true);
+    assert(engine.motor_q16>coasting && engine.motor_q16<65536);
+    assert(first[0]>=pos && first[0]<=pos+1);
+    blocks=0;
+    while(engine.motor_q16 && ++blocks<500){
+        int32_t prior=engine.motor_q16;
+        render(false);
+        assert(engine.motor_q16<prior);
+    }
+    assert(engine.motor_q16==0);
+    for(unsigned i=0;i<FH_BLOCK;i++)assert(output[i].l==0 && output[i].r==0);
+    for(unsigned v=0;v<16;v++)assert(reads[v]==0);
+    render(true);
+    assert(first[0]==0 && first[1]==clips[0].frames-1);
+    assert(!memcmp(&patch,&saved,sizeof(saved)));
+}
+
 static void gestures(void)
 {
     fh_panel u;fh_panel_init(&u);fh_defaults(&patch);
@@ -122,7 +170,7 @@ static void edit_all_pages(void)
 
 static void swap_keeps_other_tracks_running(void)
 {
-    reset();
+    reset(); engine.motor_q16=65536;
     render(true);
     clips[1].id=90;
     clips[1].frames=911;
@@ -139,7 +187,7 @@ static void swap_keeps_other_tracks_running(void)
 static void effects(void)
 {
     for(unsigned kind=1;kind<=4;kind++){
-        reset();for(unsigned t=1;t<4;t++)clips[t].frames=0;
+        reset();engine.motor_q16=65536;for(unsigned t=1;t<4;t++)clips[t].frames=0;
         patch.track[0].level=255;assert(fh_assign(&patch,0,3,kind));
         bool changed=false;
         for(unsigned n=0;n<60;n++){
@@ -194,4 +242,4 @@ static void persistence(void){
     flash[j.record*FH_RECORD_BYTES+50]^=4;
     assert(fh_restore(&io,&j,&loaded) && j.found && loaded.audio[2]==83);
 }
-int main(void){playback();gestures();edit_all_pages();swap_keeps_other_tracks_running();persistence();effects();puts("Four Heads regressions passed");}
+int main(void){tape_transport();playback();gestures();edit_all_pages();swap_keeps_other_tracks_running();persistence();effects();puts("Four Heads regressions passed");}

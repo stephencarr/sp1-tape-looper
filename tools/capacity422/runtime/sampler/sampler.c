@@ -46,7 +46,7 @@ static uint32_t scatter_offset(fh_cursor *c,unsigned voice,uint32_t limit)
 }
 
 static void head_block(fh_cursor *c, const fh_head *h, const fh_clip *clip,
-                       unsigned voice, fh_reader read, int32_t sum[][2])
+                       unsigned voice, fh_reader read, int32_t motor_q16, int32_t sum[][2])
 {
     if (!h->enabled || !clip->frames) { c->active=false; return; }
     uint32_t total=clip->frames;
@@ -56,6 +56,8 @@ static void head_block(fh_cursor *c, const fh_head *h, const fh_clip *clip,
     uint32_t length=minimum+(uint64_t)(available-minimum)*h->param[1]/255;
     uint32_t overlap=(uint64_t)(length/4 < 480 ? length/4 : 480)*h->param[3]/255;
     int32_t step=fh_speed(h->param[2]);
+    /* One motor drives all heads, including those running in reverse. */
+    step=(int64_t)step*motor_q16/65536;
     int64_t end=(int64_t)length<<16;
     uint32_t room=total-length-base;
     uint32_t scatter=(uint64_t)(room<length ? room : length)*h->param[3]/255;
@@ -151,41 +153,59 @@ static void effect(fh_fx_memory *m, const fh_slot *slot, fh_frame buf[])
     }
 }
 
+/* Match the upstream tape motor at the same 5.33 ms block cadence. */
+static int32_t motor_speed(int32_t speed, bool play)
+{
+    int32_t target=play ? 65536 : 0;
+    int32_t delta=target-speed;
+    if (delta>-64 && delta<64) return target;
+    return speed+delta/50;
+}
+
+/* Fade just the bottom of the pitch sweep. This also silences the effect
+ * returns smoothly before the heads park and the feedback lines clear. */
+static int32_t motor_gain(int32_t speed)
+{
+    return speed<4096 ? speed*16 : 65536;
+}
+
 void fh_render(fh_engine *e, const fh_patch *p, const fh_clip clips[4], fh_reader read,
                bool playing, fh_frame out[FH_BLOCK])
 {
+    int32_t previous_speed=e->motor_q16;
+    e->motor_q16=motor_speed(previous_speed,playing);
     int32_t master[FH_BLOCK][2]={0};
     for (unsigned t=0;t<4;t++) {
         int32_t sum[FH_BLOCK][2]={0};
         const fh_track *tr=&p->track[t];
         bool swapped=clips[t].id!=e->previous[t].id || clips[t].first!=e->previous[t].first;
         fh_frame outgoing[64];
-        if (swapped && playing && e->was_playing) {
+        if (swapped && e->motor_q16 && previous_speed) {
             unsigned old_count=0;
             for (unsigned h=0;h<4;h++) {
                 old_count+=tr->head[h].enabled!=0;
-                head_block(&e->voice[t][h],&tr->head[h],&e->previous[t],t*4+h,read,sum);
+                head_block(&e->voice[t][h],&tr->head[h],&e->previous[t],t*4+h,read,e->motor_q16,sum);
             }
             if (!old_count) old_count=1;
             for (unsigned i=0;i<64;i++) outgoing[i]=(fh_frame){
                 sum[i][0]/(int)old_count,sum[i][1]/(int)old_count};
             memset(sum,0,sizeof(sum));
         }
-        if (swapped || !playing) memset(e->voice[t],0,sizeof(e->voice[t]));
+        if (swapped || !e->motor_q16) memset(e->voice[t],0,sizeof(e->voice[t]));
         e->previous[t]=clips[t];
-        if (!playing) {
-            if (e->was_playing) memset(e->fx[t],0,sizeof(e->fx[t]));
+        if (!e->motor_q16) {
+            if (previous_speed) memset(e->fx[t],0,sizeof(e->fx[t]));
             continue;
         }
         unsigned active=0;
         for (unsigned h=0;h<4;h++) {
             active+=tr->head[h].enabled!=0;
-            head_block(&e->voice[t][h],&tr->head[h],&clips[t],t*4+h,read,sum);
+            head_block(&e->voice[t][h],&tr->head[h],&clips[t],t*4+h,read,e->motor_q16,sum);
         }
         if (!active) active=1;
         for (unsigned i=0;i<FH_BLOCK;i++) {
             fh_frame v={sum[i][0]/(int)active,sum[i][1]/(int)active};
-            if (swapped && e->was_playing && i<64) {
+            if (swapped && previous_speed && i<64) {
                 v.l=blend(outgoing[i].l,v.l,i*4);
                 v.r=blend(outgoing[i].r,v.r,i*4);
             }
@@ -200,6 +220,14 @@ void fh_render(fh_engine *e, const fh_patch *p, const fh_clip clips[4], fh_reade
             }
         }
     }
-    e->was_playing=playing;
-    for (unsigned i=0;i<FH_BLOCK;i++) out[i]=(fh_frame){sat(master[i][0]),sat(master[i][1])};
+    int32_t from=motor_gain(previous_speed), to=motor_gain(e->motor_q16);
+    for (int i=0;i<FH_BLOCK;i++) {
+        fh_frame v={sat(master[i][0]),sat(master[i][1])};
+        if (from!=65536 || to!=65536) {
+            int32_t gain=from+(to-from)*(i+1)/FH_BLOCK;
+            v.l=(int32_t)v.l*gain/65536;
+            v.r=(int32_t)v.r*gain/65536;
+        }
+        out[i]=v;
+    }
 }

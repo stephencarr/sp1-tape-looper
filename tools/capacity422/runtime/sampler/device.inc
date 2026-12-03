@@ -35,7 +35,8 @@ static void produce(void *a,void *b,void *c)
         uint32_t begin=DWT->CYCCNT;
         fh_render(&instrument,&current,clips,read_sample,play,next);
         uint32_t us=(DWT->CYCCNT-begin)/64;
-        if (play && us>(uint32_t)atomic_get(&render_peak)) atomic_set(&render_peak,us);
+        atomic_set(&fetching,instrument.motor_q16!=0);
+        if (instrument.motor_q16 && us>(uint32_t)atomic_get(&render_peak)) atomic_set(&render_peak,us);
         k_mutex_unlock(&media_lock);
         k_msgq_put(&sound_queue,next,K_FOREVER);
     }
@@ -191,8 +192,7 @@ static void sampler_run(void)
             }
         }
         last_rock=rock;
-        atomic_set(&fetching,panel.playing);
-        bool idle_save=!panel.playing && admitted && patch_dirty && k_uptime_get_32()-last_edit>1500;
+        bool idle_save=!panel.playing && !atomic_get(&fetching) && admitted && patch_dirty && k_uptime_get_32()-last_edit>1500;
         panel_lights();
         k_mutex_unlock(&model_lock);
         if (idle_save && !save_if_dirty()) last_edit=k_uptime_get_32();
