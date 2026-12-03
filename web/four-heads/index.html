@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Four Heads · SP-1</title>
+<link rel="stylesheet" href="sampler.css">
+</head><body><main>
+<header><h1>Four Heads</h1><a href="../prepare-audio/?standalone&sampler">Sample library</a></header>
+<section aria-label="Device connection"><div class="row"><button id="usb">Connect USB</button>
+<button id="ble">Connect Bluetooth</button><button id="disconnect" hidden>Disconnect</button></div>
+<p role="status" id="status">Connect your SP-1 to edit its effects.</p></section>
+<fieldset id="editor" disabled><legend>Track effects</legend>
+<label class="track">Track <select id="track"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+<div id="slots"></div></fieldset>
+<details><summary>Hardware controls</summary>
+<p>Press Play to start all four tracks. Tap a track to mute it. Double-tap a track to open its heads. Tap buttons 1–4 to select a head. Hold one to turn that head on or off.</p>
+<p>Head sliders set start, length, speed and texture. Hold Function and tap a track to edit its effects. Tap buttons 1–4 to select a slot. In either editor, use the rocker to change the sample and tap Function to return to the mix.</p>
+<p>Changes save when playback stops. To import audio, connect USB, stop playback, hold tracks 2 and 3 for three seconds, then open Sample library and select the mounted SP1 MUSIC drive.</p>
+</details><details><summary>Playback diagnostics</summary><output id="metrics">Disconnected</output></details>
+</main><script type="module" src="sampler.mjs"></script></body></html>

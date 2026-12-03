@@ -12866,6 +12866,9 @@ static void __attribute__((noinline)) pop_who(void)
 	{	const uint32_t d = g_ec_dly; g_pw_ecd_step = (d > g_pw_ecd) ? d - g_pw_ecd : g_pw_ecd - d; }
 }
 extern bool bt308_monitor(int16_t *, unsigned, unsigned, unsigned);
+#ifdef SP1_FOUR_HEAD
+static void sampler_audio(int16_t *);
+#endif
 static void audio_thread(void *a, void *b, void *c)
 {
 	ARG_UNUSED(a); ARG_UNUSED(b); ARG_UNUSED(c);
@@ -12924,7 +12927,10 @@ static void audio_thread(void *a, void *b, void *c)
 		 * DWT-timed: worst-case exec must stay far below the 5.33 ms block
 		 * budget — aus= in the diag definitively exonerates (or convicts)
 		 * the CPU path for the crackle. */
-		uint32_t _c0 = DWT->CYCCNT;
+#ifdef SP1_FOUR_HEAD
+		sampler_audio(blk);
+#else
+        uint32_t _c0 = DWT->CYCCNT;
 		cpu_begin(g_rec_track>=0 && trk[g_rec_track].state==TS_REC);
 		looper_audio_block(blk);
 		uint32_t _cus = (DWT->CYCCNT - _c0) / 64u;   /* 64 MHz -> us */
@@ -12969,6 +12975,7 @@ static void audio_thread(void *a, void *b, void *c)
 
 		uint32_t _submit_cycles=DWT->CYCCNT;
 		cpu_submit((_submit_cycles-_c0)/64u, (_submit_cycles-_post_start)/64u, _click_us);
+#endif
 		int wrc = i2s_write(i2s_dev, blk, BLK_BYTES);
 		if (wrc != 0) {
 			g_i2s_wfail_cnt++;   /* diag: I2S path failure counter */
@@ -13019,6 +13026,7 @@ static void audio_init(void)
 	/* eMMC streamer: preemptible + below the audio thread so audio always
 	 * wins. Guarded: in the charge-standby path it was already started
 	 * early so the gauge can read the saved brightness (v1.2.3). */
+#ifndef SP1_FOUR_HEAD
 	streamer_start();
 
 	/* MIDI clock + PO sync out over the SYNC jack (TimK pins). The MIDI byte TX
@@ -13033,6 +13041,7 @@ static void audio_init(void)
 			K_PRIO_PREEMPT(6), 0, K_NO_WAIT);
 #endif
 
+#endif
 	/* Wait until the audio thread has the I2S stream running (BCLK live), then
 	 * configure the codec here on the main thread. The audio thread keeps the
 	 * DMA fed throughout, so its config sleeps never starve the I2S. */
@@ -16365,6 +16374,7 @@ bool bt308_stopped(void){return !g_playing && g_rec_track < 0 && !g_usb_streamin
 
 static void power_off(void)
 {
+#ifndef SP1_FOUR_HEAD
     if(g_meta_loaded&&!g_emmc_ready){storage400_report();g_led_shrug=20;return;}
 	/* PAD-594 (W287): THE MIXER'S 32-BYTE LINE, WITHOUT aligned().
 	 * Zephyr links with --sort-section=alignment, so aligned(32) on the
@@ -16393,6 +16403,7 @@ static void power_off(void)
     }
 
     sp1_bt_probe_stop(); /*400: a refused save must leave phone audio connected*/
+#endif
 	/* shutdown sweep across BOTH rows, then force EVERY LED dark before
 	 * SYSTEM_OFF latches the GPIO levels. Clearing BOTH rows is the fix for the
 	 * track/fader lights staying lit after power-off (the old code cleared only
@@ -16655,6 +16666,10 @@ static void wdt_prewarn(const struct device *dev, int ch)
 	NRF_POWER->GPREGRET2 = (uint8_t)who;
 }
 
+#ifdef SP1_FOUR_HEAD
+#include "../sampler/device.inc"
+#endif
+
 int main(void)
 {
 	/* Why did the last boot end? (bit0 pin reset, bit1 watchdog, bit2 soft
@@ -16735,7 +16750,9 @@ int main(void)
 	 * eMMC, loads the index (g_meta_loaded -> the standby loop applies
 	 * led_full), then idles; the audio_init call is guarded against a double
 	 * create, and its transfer polling waits for USB (g_usb_up). */
+#ifndef SP1_FOUR_HEAD
 	streamer_start();
+#endif
 
 	/* ---- CHARGE-STANDBY: the device no longer springs to life on its own ----
 	 * Plugging USB in (or finishing a flash, or inserting a battery) lands here:
@@ -16852,7 +16869,10 @@ int main(void)
 		while (pwr_pressed()) { feed_wdt(); k_msleep(20); }
 	}
 
-	controls_init();                /* power the button ladders + ADC + serial */
+#ifdef SP1_FOUR_HEAD
+	sampler_run();
+#else
+    controls_init();                /* power the button ladders + ADC + serial */
 	codec_init();                   /* release codec resets + scan the I2C bus */
 	audio_init();                   /* osc on, TAS2505 configured, I2S running  */
 	hp_init();                      /* headphone codec on (always-on, TimK's driver) */
@@ -20102,6 +20122,7 @@ int main(void)
 		}
 	}
 
+#endif
 	return 0;
 }
 

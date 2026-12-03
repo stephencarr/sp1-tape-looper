@@ -1,4 +1,13 @@
 cmake_minimum_required(VERSION 3.20.0)
+option(SP1_FOUR_HEAD "Build the four-head sample player" OFF)
+if(SP1_FOUR_HEAD)
+  list(APPEND EXTRA_CONF_FILE
+       ${CMAKE_CURRENT_SOURCE_DIR}/bt/runtime/async.conf
+       ${CMAKE_CURRENT_SOURCE_DIR}/sampler/sampler.conf)
+  list(APPEND EXTRA_DTC_OVERLAY_FILE ${CMAKE_CURRENT_SOURCE_DIR}/bt/runtime/usb-console.overlay)
+  list(REMOVE_DUPLICATES EXTRA_CONF_FILE)
+  list(REMOVE_DUPLICATES EXTRA_DTC_OVERLAY_FILE)
+endif()
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(sp1-looper)
 include(${ZEPHYR_BASE}/samples/subsys/usb/common/common.cmake)
@@ -39,7 +48,7 @@ target_compile_options(app PRIVATE -fstack-usage)
 target_sources(app PRIVATE src/storage373.c)
 
 target_compile_definitions(app PRIVATE FS_FATFS_WINDOW_ALIGNMENT=4)
-target_sources(app PRIVATE src/ff.c src/pool.c src/take.c src/session.c src/control.c src/edit.c src/runtime.c src/store_core.c src/admit.c src/backend.c src/audit.c)
+target_sources(app PRIVATE src/ff.c src/pool.c src/take.c src/session.c src/control.c src/edit.c src/runtime.c src/store_core.c src/admit.c src/backend.c)
 
 target_sources(app PRIVATE src/handoff.c)
 
@@ -60,3 +69,12 @@ target_sources(app PRIVATE src/paged_bridge.c ../paged/store.c ../paged/catalog.
 
 set(SP1_CAPACITY_BUILD 422 CACHE STRING "Capacity diagnostic identity")
 target_compile_definitions(app PRIVATE SP1_CAPACITY_BUILD=${SP1_CAPACITY_BUILD})
+
+
+if(SP1_FOUR_HEAD)
+  target_compile_definitions(app PRIVATE SP1_FOUR_HEAD=1)
+  target_sources(app PRIVATE sampler/panel.c sampler/sampler.c sampler/journal.c)
+  set_source_files_properties(sampler/sampler.c PROPERTIES COMPILE_OPTIONS "-O2")
+else()
+  target_sources(app PRIVATE src/audit.c)
+endif()

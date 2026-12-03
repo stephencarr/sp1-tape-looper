@@ -1,3 +1,7 @@
+# SP-1 Four Heads
+
+This branch turns the SP-1 into a four-track, sixteen-head sample player. See the [controls and build guide](docs/four-heads.md). Serve the `web` directory and open [the companion](web/four-heads/index.html) to assign effects. The original v4 looper project is documented below.
+
 # SP-1 Tape Looper 4.0
 
 A hands-on tape looper for the Teenage Engineering SP-1. Four tracks, sixteen songs, unlimited takes, Bluetooth recording and eight rocker modes for shaping your loops.
