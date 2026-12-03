@@ -63,7 +63,10 @@ void fh_faders(fh_panel *u,fh_patch *p,const uint8_t value[4])
                         u->mode==FH_HEAD_PAGE ? &t->head[u->page].param[i] : &t->fx[u->page].param[i];
         int delta=(int)value[i]-*target, prev=(int)u->last[i]-*target;
         if (abs(delta)<=3 || (value[i]!=u->last[i] && ((delta<0)!=(prev<0)))) u->picked[i]=true;
-        if (u->picked[i] && abs(delta)>=2) *target=value[i];
+        /* Preserve the noise deadband in mid-travel. Both physical end stops
+         * must still reach the exact parameter limit from one step away. */
+        if (u->picked[i] && (abs(delta)>=2 || value[i]==0 || value[i]==255))
+            *target=value[i];
         u->last[i]=value[i];
     }
 }

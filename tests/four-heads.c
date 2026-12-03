@@ -86,6 +86,56 @@ static void gestures(void)
     fh_keys(&u,&patch,4,false,1800);assert(u.playing);
     assert(!fh_assign(&patch,4,0,1) && !fh_assign(&patch,0,4,1) && !fh_assign(&patch,0,0,5));
 }
+static void edit_all_pages(void)
+{
+    fh_panel u;
+    fh_panel_init(&u);
+    fh_defaults(&patch);
+    uint32_t now=0;
+    for(unsigned t=0;t<FH_TRACKS;t++){
+        for(unsigned fx=0;fx<2;fx++){
+            fh_keys(&u,&patch,t,fx!=0,now+=20);
+            fh_keys(&u,&patch,-1,false,now+=20);
+            if(!fx){
+                fh_keys(&u,&patch,t,false,now+=70);
+                fh_keys(&u,&patch,-1,false,now+=20);
+            }
+            for(unsigned page=0;page<4;page++){
+                fh_keys(&u,&patch,page,false,now+=20);
+                fh_keys(&u,&patch,-1,false,now+=20);
+                assert(u.track==t && u.page==page && u.mode==(fx ? FH_FX_PAGE : FH_HEAD_PAGE));
+                const uint8_t *target=fx ? patch.track[t].fx[page].param : patch.track[t].head[page].param;
+                uint8_t pickup[4];memcpy(pickup,target,4);
+                fh_faders(&u,&patch,pickup);
+                fh_patch expected=patch;
+                const uint8_t moved[4]={1,254,31,181}, ends[4]={0,255,31,181};
+                fh_faders(&u,&patch,moved);fh_faders(&u,&patch,ends);
+                uint8_t *params=fx ? expected.track[t].fx[page].param : expected.track[t].head[page].param;
+                memcpy(params,ends,4);
+                assert(!memcmp(&expected,&patch,sizeof(patch)));
+            }
+            fh_keys(&u,&patch,-1,true,now+=20);fh_keys(&u,&patch,-1,false,now+=20);
+            assert(u.mode==FH_MIX);
+        }
+    }
+}
+
+static void swap_keeps_other_tracks_running(void)
+{
+    reset();
+    render(true);
+    clips[1].id=90;
+    clips[1].frames=911;
+    fh_patch before=patch;
+    render(true);
+    assert(last[4]==FH_BLOCK-1);
+    for(unsigned t=0;t<4;t++){
+        if(t==1)continue;
+        assert(first[t*4]==FH_BLOCK && last[t*4]==2*FH_BLOCK-1);
+    }
+    assert(!memcmp(&patch,&before,sizeof(patch)));
+}
+
 static void effects(void)
 {
     for(unsigned kind=1;kind<=4;kind++){
@@ -144,4 +194,4 @@ static void persistence(void){
     flash[j.record*FH_RECORD_BYTES+50]^=4;
     assert(fh_restore(&io,&j,&loaded) && j.found && loaded.audio[2]==83);
 }
-int main(void){playback();gestures();persistence();effects();puts("Four Heads regressions passed");}
+int main(void){playback();gestures();edit_all_pages();swap_keeps_other_tracks_running();persistence();effects();puts("Four Heads regressions passed");}
